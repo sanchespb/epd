@@ -15,7 +15,7 @@ export default function PortalHeader({current,children}:{current:string;children
     <header className={styles.top}>
       <div className={styles.status}><strong>Рабочее пространство · ЭПД</strong><span>версия {appPackage.version}</span></div>
       <a className={styles.brand} href="/workspace" aria-label="TAGLEX · главная страница портала">TAGLEX</a>
-      <div className={styles.actions}>{children||<a href="/workspace#portal-settings">Настройки ↗</a>}</div>
+      <div className={styles.actions}>{children||<a href="/workspace#portal-settings" aria-label="Настройки" title="Настройки"><span aria-hidden="true">⚙︎</span></a>}</div>
     </header>
     <nav className={styles.nav} aria-label="Разделы портала">{pages.map(([href,label])=><a href={href} key={href} aria-current={current===href?"page":undefined}>{label}</a>)}</nav>
   </div>;

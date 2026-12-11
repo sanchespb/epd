@@ -1,0 +1,5 @@
+.toast{position:fixed;right:24px;bottom:24px;z-index:90;display:flex;align-items:flex-start;gap:16px;width:max-content;max-width:min(460px,calc(100vw - 32px));max-height:50vh;overflow:auto;padding:16px 16px 16px 20px;border:1px solid #c8d9de;border-left:4px solid #295d72;border-radius:12px;background:#fffefd;color:#152631;box-shadow:0 6px 24px #1526311f;font:14px/1.5 Arial,Helvetica,sans-serif;box-sizing:border-box}
+.toast p{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-line}
+.toast button{flex:0 0 28px;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:#edf3f4;color:#295d72;font:22px/1 Arial,sans-serif;cursor:pointer}
+.toast button:focus-visible{outline:3px solid #d16d35;outline-offset:3px}
+@media(max-width:550px){.toast{right:16px;bottom:16px;left:16px;width:auto;max-width:none}}

@@ -16,8 +16,14 @@ const duplicate=make("duplicate",{archiveReplacements:[2,3,4].map(title=>({title
 const pending=make("pending");
 const trips=[{id:"1",month:"2026-10",carrier:pending.carrier,consignee:pending.consignee,client:"Клиент",container:"FESU5461204",actualDeliveryDate:"23.10.2026",etrnNumber:"signed",documentUrl:signed.documentUrl,title2Signed:true},{id:"2",month:"2026-10",carrier:pending.carrier,consignee:pending.consignee,client:"Клиент",container:"CIMU0225554",actualDeliveryDate:"24.10.2026",etrnNumber:null,documentUrl:null,title2Signed:false}];
 const edoId="2BM-7734515704-771001001-201411210937449434253";
+let releaseEdo;
+const edoGate=new Promise(resolve=>{releaseEdo=resolve;});
 await page.route("**/api/**",async route=>{
   const url=new URL(route.request().url());let result={};
+  if(url.pathname==="/api/kontur/sync-counteragents"){
+    await edoGate;
+    return route.fulfill({contentType:"application/x-ndjson",body:JSON.stringify({type:"complete",result:{count:1,received:1,preserved:0,updatedAt:new Date().toISOString()}})+"\n"});
+  }
   if(url.pathname==="/api/kontur/statistics")result={items:[signed,duplicate,pending],tmsTrips:trips,weekly:{currentWeek:"2026-12-07",previousWeek:"2026-11-30",previous:{capturedAt:"2026-11-30T00:00:00Z",items:[pending],tmsTrips:trips}}};
   else if(url.pathname==="/api/tms-status")result={configured:true,sources:{cargo:{available:true,updatedAt:new Date().toISOString()},auto:{available:true,updatedAt:new Date().toISOString()}}};
   else if(url.pathname==="/api/kontur/status")result={configured:true,connected:true,boxId:"test"};
@@ -66,11 +72,58 @@ try{
   await page.goto(`${base}/workspace`);
   await page.getByRole("button",{name:"Найти перевозки",exact:false}).waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll("button")].some(button=>button.textContent.includes("Найти перевозки")&&!button.disabled));
+  await page.getByLabel("TMS: Обновлено",{exact:true}).waitFor();
+  await page.getByLabel("Контур: Обновлено",{exact:true}).waitFor();
+  const settings=page.getByLabel("Настройки",{exact:true});
+  assert.equal(await settings.evaluate(button=>getComputedStyle(button).borderRadius),"50%");
+  await settings.click();
+  assert.ok(await page.locator("#portal-settings").isVisible());
+  await page.getByText("Личный вход TMS · если API недоступен",{exact:true}).click();
+  await page.getByRole("button",{name:"Использовать личный вход",exact:true}).click();
+  await page.getByLabel("Ваш логин TMS",{exact:true}).waitFor();
+  for(const size of [320,768,1024,1440]){
+    await page.setViewportSize({width:size,height:1000});
+    const bounds=await page.locator("#portal-settings").boundingBox();
+    assert.ok(bounds.x>=0&&bounds.x+bounds.width<=size+1,`Settings overflow at ${size}`);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  await page.screenshot({path:new URL("settings.png",output).pathname.replace(/^\/(\w:)/,"$1"),fullPage:true});
+  await page.getByRole("button",{name:"Закрыть настройки",exact:true}).click();
+  assert.ok(await settings.evaluate(button=>document.activeElement===button));
+  await settings.click();
+  await page.locator("#tms-login").focus();
+  await page.keyboard.press("Escape");
+  assert.ok(!(await page.locator("#portal-settings").isVisible()));
+  const refreshEdo=page.getByRole("button",{name:"Обновить Контур",exact:true});
+  assert.equal(await refreshEdo.evaluate(button=>getComputedStyle(button).borderRadius),"50%");
+  await refreshEdo.click();
+  await page.getByLabel("Контур: Обновляется",{exact:true}).waitFor();
+  assert.ok(await refreshEdo.isDisabled());
+  releaseEdo();
+  await page.getByLabel("Контур: Обновлено",{exact:true}).waitFor();
   await page.locator("textarea").first().fill("FESU5461204");
   await page.getByRole("button",{name:"Найти перевозки",exact:false}).click();
   await page.getByRole("button",{name:"FESU5461204",exact:true}).waitFor();
   await page.getByLabel("Транспорт и тип владения").waitFor();
+  const toast=page.getByLabel("Уведомление",{exact:true});
+  await toast.waitFor();
+  assert.ok((await toast.innerText()).includes("Найдено перевозок"));
+  await toast.waitFor({state:"hidden",timeout:9000});
+  await page.getByRole("button",{name:"Найти перевозки",exact:false}).click();
+  await toast.waitFor();
+  await toast.getByRole("button",{name:"Закрыть уведомление"}).click();
+  await toast.waitFor({state:"hidden"});
   assert.ok((await page.getByLabel("Транспорт и тип владения").innerText()).includes("Аренда"));
+  const searchBar=page.locator("section:has(> label > textarea)");
+  for(const size of [320,768,1024,1440]){
+    await page.setViewportSize({width:size,height:1000});
+    await page.evaluate(async()=>{window.scrollTo(0,700);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});
+    const bounds=await searchBar.boundingBox();
+    assert.ok(bounds.y>=0&&bounds.y<=1,`Search must stay at the top at ${size}: ${bounds.y}`);
+    const buttonBounds=await page.getByRole("button",{name:"Найти перевозки",exact:false}).boundingBox();
+    assert.ok(buttonBounds.y>=0&&buttonBounds.y+buttonBounds.height<=1000);
+    await page.evaluate(()=>window.scrollTo(0,0));
+  }
   for(const size of [320,768,1024,1440]){await page.setViewportSize({width:size,height:1000});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`Trip card overflow at ${size}`);}
   await page.setViewportSize({width:1440,height:1000});
   await page.screenshot({path:new URL("workspace.png",output).pathname.replace(/^\/(\w:)/,"$1"),fullPage:true});

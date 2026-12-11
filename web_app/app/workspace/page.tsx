@@ -4,6 +4,8 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import styles from "./workspace.module.css";
 import PortalHeader from "../portal-header";
+import Toast from "../toast";
+import ServiceLight from "../service-light";
 import {readForwardingResponse} from "../forwarding-response";
 
 type Row = Record<string, unknown>;
@@ -79,6 +81,7 @@ const normalizeContainer = (input: unknown) => {
 };
 const cleanPoint = (text: string) => text.replace(/^\(RU\)\s*/i, "").replace(/\s+/g, " ").trim();
 const routeStart = (row: Row | undefined) => cleanPoint(value(row, "Маршрут").split(/\s*(?:->|→|—>)\s*/)[0] || "");
+const tripWarehouse = (auto:Row|undefined,cargo:Row|undefined) => value(auto,"Место доставки груза (Маршрут)","Место прибытия") || cleanPoint(value(auto,"Маршрут").split(/\s*(?:->|→|—>)\s*/).slice(1).pop()||"") || value(cargo,"Место доставки на склад","Место доставки груза (Маршрут заказа)","Адрес доставки","Место прибытия");
 
 function readWorkbook(file: File, expected: string) {
   return file.arrayBuffer().then((buffer) => {
@@ -113,7 +116,9 @@ export default function Workspace() {
   const [forwardingServices,setForwardingServices]=useState<Record<string,string[]>>({});
   const [manualServices,setManualServices]=useState<Record<string,string>>({});
   const [documentPresence,setDocumentPresence]=useState<Record<string,{checking:boolean;found?:Partial<Record<DocumentKind,boolean>>;links?:Partial<Record<DocumentKind,string>>;forwardingLocation?:"logistics"|"diadoc"|null;forwardingError?:string|null;error?:string}>>({});
-  const [message, setMessage] = useState("");
+  const [message, setMessageValue] = useState("");
+  const [noticeId,setNoticeId]=useState(0);
+  const setMessage=(text:string)=>{setMessageValue(text);setNoticeId(id=>id+1);};
   const [busy, setBusy] = useState(false);
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState<Record<string,string>>({});
@@ -144,6 +149,7 @@ export default function Workspace() {
   const [konturChecking,setKonturChecking]=useState(true);
   const [edoSource,setEdoSource]=useState<Source|null>(null);
   const [edoBusy,setEdoBusy]=useState(false);
+  const [edoSyncFailed,setEdoSyncFailed]=useState(false);
   const [edoProgress,setEdoProgress]=useState(0);
   const [edoChoices,setEdoChoices]=useState<Record<string,EdoChoiceState>>({});
   const [edoChoiceStatus,setEdoChoiceStatus]=useState<Record<string,string>>({});
@@ -311,8 +317,8 @@ export default function Workspace() {
   };
 
   const syncEdoFromKontur = async () => {
-    setEdoBusy(true);setEdoProgress(0);setMessage("Проверяем подключение к Диадоку…");
-    try{const response=await fetch("/api/kontur/sync-counteragents",{method:"POST"});if(!response.ok||!response.body)throw new Error("Не удалось запустить обновление контрагентов");const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",result:any=null;const processLine=(line:string)=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==="progress"){setEdoProgress(event.progress||0);setMessage(event.message);}if(event.type==="error")throw new Error(event.error);if(event.type==="complete")result=event.result;};while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||"";for(const line of lines)processLine(line);if(done)break;}if(buffer)processLine(buffer);if(!result)throw new Error("Диадок не подтвердил обновление");setEdoSource({name:"Контрагенты Диадок",count:result.count,origin:"Получен через API",updatedAt:result.updatedAt});setEdoProgress(100);setMessage(`Список контрагентов обновлён: ${result.received.toLocaleString("ru-RU")} из API, ${result.preserved.toLocaleString("ru-RU")} сохранено из CSV`);}catch(error){setMessage(error instanceof Error?error.message:"Не удалось обновить контрагентов");}finally{setEdoBusy(false);}
+    setEdoBusy(true);setEdoSyncFailed(false);setEdoProgress(0);setMessage("Проверяем подключение к Диадоку…");
+    try{const response=await fetch("/api/kontur/sync-counteragents",{method:"POST"});if(!response.ok||!response.body)throw new Error("Не удалось запустить обновление контрагентов");const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",result:any=null;const processLine=(line:string)=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==="progress"){setEdoProgress(event.progress||0);setMessage(event.message);}if(event.type==="error")throw new Error(event.error);if(event.type==="complete")result=event.result;};while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done});const lines=buffer.split(/\r?\n/);buffer=lines.pop()||"";for(const line of lines)processLine(line);if(done)break;}if(buffer)processLine(buffer);if(!result)throw new Error("Диадок не подтвердил обновление");setEdoSource({name:"Контрагенты Диадок",count:result.count,origin:"Получен через API",updatedAt:result.updatedAt});setEdoProgress(100);setMessage(`Список контрагентов обновлён: ${result.received.toLocaleString("ru-RU")} из API, ${result.preserved.toLocaleString("ru-RU")} сохранено из CSV`);}catch(error){setEdoSyncFailed(true);setMessage(error instanceof Error?error.message:"Не удалось обновить контрагентов");}finally{setEdoBusy(false);}
   };
 
   const loadEdoChoices=async(trips:Trip[])=>{
@@ -542,7 +548,8 @@ export default function Workspace() {
   };
   const tmsStatusItems=Object.values(tmsStatuses);
   const tmsProgressValue=tmsBusy&&tmsStatusItems.length?Math.round(tmsStatusItems.reduce((sum,item)=>sum+(item.state==="saved"||item.state==="error"?100:item.state==="working"?(item.progress??35):0),0)/tmsStatusItems.length):restoreProgress.active?Math.round(restoreProgress.completed/Math.max(1,restoreProgress.total)*100):ready?100:0;
-  const konturProgressValue=edoBusy?edoProgress:kontur.connected?100:0;
+  const openServiceSettings=()=>document.getElementById("portal-settings")?.parentElement?.setAttribute("open","");
+  const closeServiceSettings=()=>{const panel=document.getElementById("portal-settings")?.parentElement;panel?.removeAttribute("open");panel?.querySelector("summary")?.focus();};
   const tmsUpdatedAt=[cargoSource,autoSource,pointsSource].map(source=>source?.updatedAt||"").filter(Boolean).sort().at(-1);
   const updatedLabel=(value?:string)=>value?`Обновлены ${new Date(value).toLocaleString("ru-RU")}`:"Данные ещё не обновлялись";
   const tmsSearchStatus=tmsBusy?`Обновляем данные TMS · ${tmsProgressValue}%`:restoreProgress.active?`Загружаем сохранённые данные TMS · ${tmsProgressValue}%`:ready?`Данные TMS готовы · ${updatedLabel(tmsUpdatedAt)}`:"Данные TMS не загружены. Обновите их в «Настройках».";
@@ -555,11 +562,11 @@ export default function Workspace() {
   };
   const renderTripCard=(trip:Trip)=>{
     const cargo=trip._cargo,auto=trip._auto,container=trip._container,recordKey=trip._key;
-    const clientName=value(cargo,"Клиент")||value(auto,"Клиент")||"—";
+    const clientName=value(auto,"Клиент")||value(cargo,"Клиент")||"—";
     const consigneeFromTms=value(auto,"Грузополучатель");
     const consigneeName=consigneeFromTms||clientName;
     const carrierName=value(auto,"Исполнитель","Партнер","Перевозчик")||"—";
-    const warehouse=value(cargo,"Место доставки на склад","Место доставки груза (Маршрут заказа)","Адрес доставки","Место прибытия")||value(auto,"Место прибытия");
+    const warehouse=tripWarehouse(auto,cargo);
     const stock=value(cargo,"Контейнерный сток")||value(auto,"Контейнерный сток");
     const mode=modeForTrip(trip);
     const nonContainer=mode==="non_container";
@@ -612,6 +619,7 @@ export default function Workspace() {
         <div className={styles.tripBadges}>{availableKinds.map(item=><span key={item.kind} title={nonContainer?undefined:(item.kind==="forwarding"&&documentPresence[container]?.forwardingError)||documentPresence[container]?.error||undefined} className={item.kind==="forwarding"&&documentPresence[container]?.forwardingError?styles.tripBadgeError:konturStatuses[recordKey+item.kind]?.state==="saved"||(!nonContainer&&documentPresence[container]?.found?.[item.kind])?styles.tripBadgeReady:styles.tripBadgePending}>{({cargo:"ЭТрН",order:"Заявка",empty:"ЭТрН пор.",forwarding:"ПЭ"} as Record<DocumentKind,string>)[item.kind]} — {statusText(item.kind)}</span>)}{!nonContainer&&<button disabled={!kontur.connected||documentPresence[container]?.checking} onClick={()=>void checkDocumentPresence([container])}>Проверить в Контуре</button>}</div>
       </header>
       <div className={styles.tripCardBody}>
+        <p><strong>Подача ТС:</strong> {departureDate||"Дата не указана в ТТН/CMR"}</p>
         <fieldset className={styles.transportMode}><legend>Тип перевозки</legend><div>{transportModeOptions.map(option=><label key={option.value}><input type="radio" name={`transport-${recordKey}`} value={option.value} checked={mode===option.value} onChange={()=>setTransportModes(current=>({...current,[recordKey]:option.value}))}/>{option.label}</label>)}</div><small>{trip._transportMode?`Определено по полю «Типы грузовых единиц»: ${value(auto,"Типы грузовых единиц")||"—"}. Можно изменить вручную.`:"Тип не определён по ТТН/CMR. Выберите вариант вручную."}</small>{nonContainer&&<label className={styles.cargoNameField}>Наименование груза для документов<input value={cargoName} onChange={event=>setCargoNames(current=>({...current,[recordKey]:event.target.value}))} placeholder="Укажите груз по данным перевозки" required/></label>}</fieldset>
         <section className={styles.tripEdo} aria-label="Статус ЭДО участников">{edoState?.loading?<p>Проверяем ID ЭДО и историю подписей…</p>:edoState?.error?<p className={styles.edoError}>{edoState.error}</p>:parties.length?parties.map(party=>{const chosen=party.options.find(option=>option.id===party.selectedId);return <div key={party.role} className={!party.selectedId?styles.tripEdoMissing:""}><span><small>ЭДО · {party.role==="carrier"?"ПЕРЕВОЗЧИК":party.role==="client"?"ЗАКАЗЧИК":"ГРУЗОПОЛУЧАТЕЛЬ"}</small><strong>{party.name}</strong><em>{party.selectionSource==="history"?"Подтверждён подписью":party.selectionSource==="manual"?"Закреплён вручную":party.selectedId?"ID определён автоматически":party.options.length?"ID ЭДО не выбран":"ID ЭДО не найден"}</em>{chosen&&<small title={chosen.id}>{chosen.operator} · {chosen.id}</small>}</span>{party.options.length?<select value={party.selectedId} onChange={event=>{if(event.target.value)void saveEdoChoice(party,event.target.value);}}><option value="">Выберите ID</option>{party.options.map(option=><option key={option.id} value={option.id}>{option.operator} — {option.id}</option>)}</select>:<small className={styles.edoError}>Нет в справочнике ЭДО</small>}</div>;}):<p>Нет данных ЭДО</p>}</section>
         <div className={styles.vehicleLine} aria-label="Транспорт и тип владения"><span><small>ТЯГАЧ</small> <strong>{value(auto,"Номер автомашины","Транспортное средство")||"Не указан"}</strong> · {trip._truckOwnership||"Тип владения не указан"}</span><span><small>ПРИЦЕП</small> <strong>{value(auto,"Номер прицепа")||"Не указан"}</strong> · {trip._trailerOwnership||trip._truckOwnership||"Тип владения не указан"}</span></div>
@@ -627,7 +635,11 @@ export default function Workspace() {
   };
 
   return <main className={styles.shell}>
-    <PortalHeader current="/workspace"><details className={styles.headerService}><summary><div className={styles.serviceMeters}><span><b>TMS</b><progress value={tmsProgressValue} max={100}/><em>{tmsBusy||restoreProgress.active?tmsProgressValue+"%":ready?"готово":"нет данных"}</em></span><span><b>Контур</b>{konturChecking?<progress/>:<progress value={konturProgressValue} max={100}/>}<em>{konturChecking?"проверка":edoBusy?edoProgress+"%":kontur.connected?"подключён":"не подключён"}</em></span></div><b>Настройки</b></summary><section id="portal-settings" className={styles.serviceDrawer}>
+    <PortalHeader current="/workspace">
+      <ServiceLight name="TMS" state={tmsBusy||restoreProgress.active?"updating":ready&&!tmsStatusItems.some(item=>item.state==="error")?"ready":"offline"} disabled={busy||tmsApiConfigured===null} detail={updatedLabel(tmsUpdatedAt)} onRefresh={()=>{if(tmsUsePersonal&&(!tmsLogin.trim()||!tmsPassword))openServiceSettings();void updateFromTms();}}/>
+      <ServiceLight name="Контур" state={konturChecking||edoBusy?"updating":kontur.connected&&!edoSyncFailed?"ready":"offline"} detail={edoSource?.updatedAt?updatedLabel(edoSource.updatedAt):""} onRefresh={()=>{if(kontur.connected){void syncEdoFromKontur();}else if(kontur.configured){window.location.href="/api/kontur/login";}else{openServiceSettings();setMessage("Контур не настроен. Укажите настройки API на сервере.");}}}/>
+      <details className={styles.headerService}><summary aria-label="Настройки" title="Настройки"><span aria-hidden="true">⚙︎</span></summary><section id="portal-settings" className={styles.serviceDrawer} aria-label="Настройки портала" onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();closeServiceSettings();}}}>
+      <header className={styles.settingsHeading}><div><small>РАБОЧЕЕ ПРОСТРАНСТВО</small><h2>Настройки</h2><p>Подключения, обновление справочников и загрузка данных.</p></div><button type="button" aria-label="Закрыть настройки" onClick={closeServiceSettings}>×</button></header>
       <section className={styles.compactSettingRow} aria-label="Контур">
         <div className={styles.settingIdentity}><b className={kontur.connected?styles.settingReady:styles.settingMissing}>{kontur.connected?"✓":"!"}</b><span><strong>Контур · {kontur.connected?"подключён":kontur.configured?"требуется вход":"не настроен"}</strong><small>{kontur.connected?(kontur.user?.name||"Пользователь Контур"):kontur.configured?"Войдите под своей учётной записью":"Настройте API на сервере"}{kontur.connected&&kontur.user?.email?` · ${kontur.user.email}`:""}</small></span></div>
         <div className={styles.settingActions}><span className={styles.settingStatus} role="status">{edoBusy?`Обновляем ЭДО · ${edoProgress}%`:edoSource?.updatedAt?`Контрагенты обновлены ${new Date(edoSource.updatedAt).toLocaleString("ru-RU")}`:"Контрагенты ещё не обновлены"}</span>{kontur.connected?<><button disabled={edoBusy} onClick={syncEdoFromKontur}>Обновить ЭДО</button><button className={styles.settingSecondary} onClick={()=>{window.location.href="/api/kontur/login";}}>Сменить вход</button></>:<button disabled={!kontur.configured} onClick={()=>{window.location.href="/api/kontur/login";}}>Войти в Контур</button>}</div>
@@ -646,9 +658,9 @@ export default function Workspace() {
 
       </section></details></PortalHeader>
     <section className={styles.content}>
-      {(busy||message)&&<div className={styles.notice}>{busy ? "Читаем файл…" : message}</div>}
+      {!tmsModalOpen&&!statusModalOpen&&!konturTransfer.open&&<Toast key={`${noticeId}-${busy}`} message={message||(busy?"Обрабатываем данные…":"")} persistent={busy}/>}
 
-        <section className={styles.search}><label><strong>Контейнеры или номера записей ТТН/CMR</strong><textarea value={query} onChange={(event) => setQuery(event.target.value)} placeholder={'WEDU8636223\n123456'} autoFocus/></label><div className={styles.searchActions}><button onClick={()=>void search()} disabled={!ready||busy||historyBusy}>Найти перевозки →</button><small aria-live="polite" role="status">{tmsSearchStatus}</small></div></section>
+<section className={styles.search}><label><strong>Контейнеры или номера записей ТТН/CMR</strong><textarea rows={Math.min(4,Math.max(1,query.split("\n").length))} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Контейнеры или номера ТТН / CMR" autoFocus/></label><div className={styles.searchActions}><button onClick={()=>void search()} disabled={!ready||busy||historyBusy}>Найти перевозки →</button><small aria-live="polite" role="status">{tmsSearchStatus}</small></div></section>
         {recentContainers.length>0&&<section className={styles.recentContainers} aria-label="Последние контейнеры"><div><strong>Последние контейнеры</strong><small>Сохранены в этом браузере</small></div><div>{recentContainers.map(container=><button type="button" key={container} disabled={!ready||busy||historyBusy} onClick={()=>{setQuery(container);void search(container);}}>{container}</button>)}</div></section>}
       {ready && <>
         {results.length>0&&<section className={styles.multiOrderBar}><div><strong>Одна заявка на несколько контейнеров</strong><small>Отметьте перевозки с одинаковыми маршрутом, перевозчиком и датами. В XML каждый контейнер будет отдельным грузом со своим весом.</small></div><button type="button" onClick={()=>{setMultiOrderSelection(current=>!current);setMultiOrderKeys([]);setMultiOrderNumber("");}}>{multiOrderSelection?"Закрыть выбор":"Выбрать контейнеры"}</button></section>}
@@ -656,9 +668,9 @@ export default function Workspace() {
         {results.length>0&&<section className={styles.tripCards} aria-label="Найденные перевозки"><div className={styles.tripCardsTitle}><h2>Найденные перевозки</h2><small>Все сведения прежней таблицы находятся в карточках</small></div>{results.map(renderTripCard)}</section>}
         {results.length > 0 && <><section className={styles.bulkBar}><div><strong>Скачать XML документов</strong><small>{outputFolder ? "Папка: " + outputFolder : "Выберите папку для сохранения XML. Передача в Контур выполняется отдельными кнопками «Контур»."}</small></div><div className={styles.employeeField}><label htmlFor="employee-xml">Сотрудник для XML</label><input id="employee-xml" list="employee-options" value={employee} onChange={event=>setEmployee(event.target.value)} placeholder="Введите ФИО или выберите из списка" autoComplete="off"/><datalist id="employee-options">{employees.map(name=><option key={name} value={name}/>)}</datalist><button type="button" onClick={()=>void saveEmployee()} disabled={savingEmployee||!employee.trim()||employees.some(name=>name.toLocaleLowerCase("ru")===employee.trim().replace(/\s+/g," ").toLocaleLowerCase("ru"))}>{savingEmployee?"Сохраняем…":"Добавить в справочник"}</button><small>Выбранное ФИО попадёт в XML как работник погрузки и подписант. Добавление сохраняет его для следующих документов.</small></div><button className={styles.folderButton} onClick={chooseOutputFolder}>Выбрать папку</button><button className={styles.bulkButton} disabled={Boolean(generating)||results.some(trip=>{const state=edoChoices[trip._key];return !state||state.loading||Boolean(state.error)||!state.parties.length||state.parties.some(party=>!party.selectedId);})} onClick={generateAll}>{generating === "all" ? (bulkProgress || "Формируем…") : "Скачать все XML"}</button></section><section className={styles.results}><div className={styles.tableWrap}><table><thead><tr><th>Статус</th><th>Документы</th><th>Статус ЭДО ЭТрН</th><th>Контейнер</th><th>Клиент / грузополучатель</th><th>Перевозчик</th><th>Маршрут и адреса</th><th>Погрузка / выгрузка</th><th>Контейнерный сток</th><th>Водитель и ТС</th></tr></thead><tbody>{results.map((trip) => {
           const cargo = trip._cargo; const auto = trip._auto;
-          const warehouse = value(cargo,"Место доставки на склад","Место доставки груза (Маршрут заказа)","Адрес доставки","Место прибытия") || value(auto,"Место прибытия");
+          const warehouse = tripWarehouse(auto,cargo);
           const stock = value(cargo,"Контейнерный сток") || value(auto,"Контейнерный сток");
-          const clientName=value(cargo,"Клиент")||value(auto,"Клиент")||"—";const consigneeFromTms=value(auto,"Грузополучатель");const consigneeName=consigneeFromTms||clientName;
+          const clientName=value(auto,"Клиент")||value(cargo,"Клиент")||"—";const consigneeFromTms=value(auto,"Грузополучатель");const consigneeName=consigneeFromTms||clientName;
           const ok = !trip._missingCargo && !trip._missingAuto;
           const edoState=edoChoices[trip._key];const edoReady=Boolean(edoState&&!edoState.loading&&!edoState.error&&edoState.parties.length&&edoState.parties.every(party=>party.selectedId));const documentsReady=ok&&edoReady;const unresolvedEdo=edoState?.parties.filter(party=>!party.selectedId)||[];const edoIssue=edoState?.loading?"Проверяем операторов ЭДО":edoState?.error?edoState.error:unresolvedEdo.length?(unresolvedEdo.some(party=>!party.options.length)?"Нет ID ЭДО: ":"Выберите ID ЭДО: ")+[...new Set(unresolvedEdo.map(party=>party.name||party.role))].join(", "):"";
           const konturButton=(kind:"cargo"|"order"|"empty")=>{const status=konturStatuses[trip._key+kind];return <button className={styles.konturButton} disabled={!documentsReady||!kontur.connected||status?.state==="working"} title={!edoReady?"Сначала определите ID ЭДО всех участников":kontur.connected?"Создать черновик в Контур.Логистике":"Сначала подключите Контур"} onClick={()=>sendToKontur(trip,kind)} aria-label="Передать черновик в Контур">↗<small className={status?styles[status.state]:undefined}>{status?.text??"Контур"}</small></button>;};

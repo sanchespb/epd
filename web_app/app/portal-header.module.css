@@ -4,7 +4,8 @@
 .status strong{font-weight:500}.status span{font-size:11px}
 .brand{color:#fff;text-decoration:none;font-size:28px;letter-spacing:-1px;font-weight:400}
 .actions{display:flex;justify-content:flex-end;align-items:center;min-width:0;font-size:12px;gap:12px}
-.actions>a{color:#fff;padding:10px 16px;border:1px solid #536b78;border-radius:10px;text-decoration:none;white-space:nowrap}
+.actions>a{display:grid;place-items:center;width:34px;height:34px;color:#dce8ed;padding:0;border:1px solid #536b78;border-radius:50%;text-decoration:none;font:24px/1 Arial,sans-serif}
+.actions>a:hover{background:#294353;border-color:#aec6d1}
 .nav{display:flex;gap:8px;overflow-x:auto;border-bottom:1px solid #e1d1c6;padding:18px 0;scrollbar-width:thin}
 .nav a{flex-shrink:0;color:#526b77;text-decoration:none;border-radius:10px;padding:10px 14px;font-size:13px;font-weight:600;white-space:nowrap}
 .nav a:hover{background:#e8f0f2}.nav a[aria-current=page]{background:#295d72;color:#fff}

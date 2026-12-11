@@ -913,7 +913,7 @@ const server = http.createServer((request, response) => {
   request.pipe(proxy);
 });
 
-server.listen(publicPort, "0.0.0.0", () => console.log(`AGR local website: http://127.0.0.1:${publicPort}`));
+server.listen(publicPort, process.env.HOST || "0.0.0.0", () => console.log(`AGR local website: http://127.0.0.1:${publicPort}`));
 const dailyCounteragentSync=()=>{const file=sourceFiles.edo();const fresh=fs.existsSync(file)&&Date.now()-fs.statSync(file).mtimeMs<24*60*60_000;if(!fresh&&loadKonturTokens()?.access_token)void runCounteragentSync(()=>{}).catch(error=>console.error("Daily counteragent sync:",error.message));};
 setTimeout(dailyCounteragentSync,20_000);const counteragentTimer=setInterval(dailyCounteragentSync,60*60_000);counteragentTimer.unref();
 setTimeout(ensureMondayStatisticsSnapshot,30_000);const mondaySnapshotTimer=setInterval(ensureMondayStatisticsSnapshot,5*60_000);mondaySnapshotTimer.unref();

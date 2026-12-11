@@ -14,6 +14,7 @@ from data_sources import Catalogs, clean, normalize_name, read_counteragents, re
 from server_generator import Generator
 from manual_corrections import prepare_manual_fields
 from container_types import body_type_from_ttn, container_iso_from_ttn, transport_mode_from_ttn
+from trip_matching import matched_cargo, newest_first
 
 
 def load_catalogs():
@@ -153,23 +154,15 @@ def records_for(container):
         yield container, None, row
         return
     if container.casefold() in auto_by_unit and not re.fullmatch(r"[A-ZА-Я]{4}\d{7}", container, re.I):
-        rows = auto_by_unit[container.casefold()]
+        rows = newest_first(auto_by_unit[container.casefold()])
         for row in rows:
             yield clean(row.get("Номер записи")) or container, None, row
         return
     autos = auto_records.get(container) or ([auto_index[container]] if container in auto_index else [])
-    selected = auto_index.get(container)
-    ordered = ([selected] if selected else []) + [row for row in autos if str(row.get("Номер записи")) != str((selected or {}).get("Номер записи"))]
+    ordered = newest_first(autos)
     cargos = cargo_records.get(container) or ([cargo_index[container]] if container in cargo_index else [])
-    used = set()
     for auto in ordered or [None]:
-        carrier = normalize_name(value(auto or {}, "Исполнитель", "Перевозчик"))
-        matching = [(index, row) for index, row in enumerate(cargos) if index not in used and carrier and normalize_name(value(row, "Перевозчик", "Исполнитель")) == carrier]
-        remaining = [(index, row) for index, row in enumerate(cargos) if index not in used]
-        selected_cargo = (matching or remaining or list(enumerate(cargos)))[:1]
-        if selected_cargo:
-            used.add(selected_cargo[0][0])
-        cargo = selected_cargo[0][1] if selected_cargo else None
+        cargo = matched_cargo(auto, cargos, autos) if auto else (cargos[0] if len(cargos) == 1 else None)
         record_id = str((auto or {}).get("Номер записи") or (cargo or {}).get("Номер записи") or container)
         yield record_id, cargo, auto
 
@@ -180,7 +173,7 @@ def selected_record(container, record_id=""):
             if candidate_id == str(record_id):
                 return cargo, auto
         raise ValueError(f"Запись ТТН/CMR {record_id} для контейнера {container} не найдена")
-    return cargo_index.get(container), auto_index.get(container)
+    return next(((cargo, auto) for _, cargo, auto in records_for(container)), (None, None))
 
 
 def apply_transport_context(ctx, row, request, cargo_name="", require_cargo=True):
@@ -296,6 +289,8 @@ def handle(request):
                 raise ValueError("Выбраны некорректные или повторяющиеся номера контейнеров")
             seen.add(container_number)
             cargo, auto = selected_record(container_number, clean(selected_item.get("recordId")))
+            if not cargo and auto:
+                cargo = dict(auto)
             if not auto or not cargo:
                 raise ValueError(f"Для {container_number} не найдены данные груза или ТТН/CMR")
             context = generator.context({**cargo, **auto, "_container":container_number}, date.fromisoformat(request.get("date") or date.today().isoformat()), user, None)

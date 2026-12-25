@@ -341,7 +341,7 @@ def address_attributes(text: str) -> dict:
     else:
         street = re.sub(r"(?<!\d)\d{6}(?!\d)", "", text).strip(" ,")
     street_part = next((part for part in parts if re.search(r'(?:^|\s)(?:ул(?:ица)?\.?|ш(?:оссе)?\.?|пр-кт|проспект|пр-д|проезд|пер(?:еулок)?\.?|квартал|площадка|площадь|въезд|пл\.?)(?:\s|$)', part, re.I)), '')
-    territory = next((part for part in parts if re.search(r'\bгавань\b', part, re.I)), '')
+    territory = next((part for part in parts if re.search(r'\bгавань\b|^мкр\.\s', part, re.I)), '')
     if street_part and territory and territory != street_part and len(f"{territory}, {street_part}") <= 50:
         street_part = f"{territory}, {street_part}"
     if street_part and attrs.get("Дом"):
@@ -648,7 +648,7 @@ class Generator:
                 address = f"{postal_code}, {address}"
             return address
 
-        def point_owner(point):
+        def point_owner(point, *, loading=False):
             inn = clean((point or {}).get("ИНН"))
             company = self.catalogs.company(inn=inn) if inn else None
             result = party(company, clean((point or {}).get("Название")))
@@ -660,6 +660,8 @@ class Generator:
                 if not result["inn"]:
                     result["name"] = ""
                     result["address"] = ""
+                elif loading and inn != "7813173683":
+                    result["address"] = clean((company or {}).get("Юридический адрес"))
                 else:
                     result["address"] = point_address(point, result.get("address"))
                 result["phone"] = normalize_phone(point.get("Номер телефона")) or known_point_phone(point) or result.get("phone", "")
@@ -712,7 +714,7 @@ class Generator:
             "loading": "Российская Федерация, Ленинградская область, Всеволожский р-н, гп. Янино-1" if clean((loading_point or {}).get("ИНН")) == "7813173683" else point_address(loading_point, loading_name),
             "loading_free_form": clean((loading_point or {}).get("ИНН")) == "7813173683",
             "delivery": point_address(delivery_point, delivery_name),
-            "loading_owner": point_owner(loading_point),
+            "loading_owner": point_owner(loading_point, loading=True),
             "delivery_owner": point_owner(delivery_point),
             "loading_point_found": (bool(loading_point) and bool(address_attributes(point_address(loading_point, loading_name)).get("КодРегион"))) or is_ags(loading_name) or is_agm_shushary(loading_name),
             "delivery_point_found": bool(delivery_point) or is_ags(delivery_name) or is_agm_shushary(delivery_name),

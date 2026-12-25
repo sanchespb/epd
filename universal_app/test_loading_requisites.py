@@ -9,6 +9,30 @@ from datetime import date
 
 
 class LoadingRequisites(unittest.TestCase):
+    def test_caiu8354390_loading_owner_legal_address(self):
+        catalogs = Catalogs()
+        point = {'Название': 'НЛК-Новороссийск', 'ИНН': '2315146487',
+                 'Адрес': 'Краснодарский край, г. Новороссийск, с. Цемдолина, ул. Свободы'}
+        catalogs.points = [point]
+        company = {'Наименование': point['Название'], 'ИНН': point['ИНН'], 'КПП': '231501001',
+                   'Фактический адрес': point['Адрес'],
+                   'Юридический адрес': 'Краснодарский край, г. Новороссийск, мкр. Городок Прохоровка, ул. Каштановая, д. 17, помещ. 8'}
+        catalogs.companies = [company]
+        generator = Generator(Path(__file__).parent / 'resources', catalogs)
+        def context():
+            return generator.context({'_container': 'CAIU8354390', 'Место отправления': point['Название']},
+                                     date(2026, 12, 25), 'Иванов Иван Иванович', None)
+        root = ET.fromstring(generator.etrn(context())[1])
+        self.assertEqual(root.find('.//ФАдресПогр/АдресРФ').get('Улица'), 'ул. Свободы')
+        owner = root.find('.//РекВладИнф')
+        self.assertEqual(owner.find('.//СвЮЛУч').get('КПП'), '231501001')
+        address = owner.find('Адрес/АдрРФ')
+        self.assertEqual(address.get('Улица'), 'мкр. Городок Прохоровка, ул. Каштановая')
+        self.assertEqual(address.get('Дом'), '17')
+        self.assertEqual(address.get('Кварт'), '8')
+        del company['Юридический адрес']
+        self.assertFalse(context()['loading_owner']['address'])
+
     def test_zanevsky_post_is_exact_tms_object_20468(self):
         catalogs = Catalogs()
         address = '188689, Россия, Ленинградская обл., г. Санкт-Петербург г.п. Янино-1, въезд Логистический, здание №5'

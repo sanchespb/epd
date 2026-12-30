@@ -5,6 +5,7 @@ import { activeForwardingDrafts, containsContainer } from "./kontur-document-pre
 const event = (id, number, {recycled=false, type="LogisticsForwardingOrder"}={}) => ({
   DocumentId:{MessageId:id,EntityId:`entity-${id}`},
   Document:{DocumentInfo:{MessageType:"Draft",FullVersion:{TypeNamedId:type},IsDeleted:false,
+    Participants:{Participants:[{Type:"Recipient",BoxId:"carrier@diadoc.ru"}]},
     DraftInfo:{IsRecycled:recycled},Metadata:[{Key:"DocumentNumber",Value:number}]}}
 });
 

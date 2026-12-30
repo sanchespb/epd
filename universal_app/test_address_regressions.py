@@ -686,6 +686,7 @@ class AddressRegressions(unittest.TestCase):
         }
         root = ET.fromstring(ServerGenerator.forwarding_order_userdata(context, "Иванов Иван Иванович", "taglex_to_carrier"))
         self.assertEqual(root.find(".//ClientInfo/OrganizationDetails").get("Inn"), TAGLEX["inn"])
+        self.assertNotIn("ForwardingOrderId", root.attrib)
         self.assertEqual(root.find(".//Shipper/OrganizationDetails").get("Inn"), TAGLEX["inn"])
         self.assertEqual(root.find(".//ForwarderInfo/OrganizationDetails").get("Inn"), carrier["inn"])
         self.assertEqual(root.find(".//ForwarderInfo/OrganizationDetails").get("OrgType"), "2")

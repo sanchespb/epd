@@ -182,7 +182,6 @@ const konturDraftJobs=new Map();
 const setKonturDraftJob=(id,patch)=>konturDraftJobs.set(id,{...konturDraftJobs.get(id),...patch,updatedAt:Date.now()});
 async function createKonturDraft(jobId,payload){
   try {
-    assertDraftTransferAllowed(payload.kind);
     const config=konturConfig(); const format=konturDocumentFormat(payload.kind);
     setKonturDraftJob(jobId,{state:"working",phase:"authorization",message:"Получаем действующий токен Контур"});
     const accessToken=await getKonturAccessToken();
@@ -637,7 +636,7 @@ const server = http.createServer((request, response) => {
         if(response.writableEnded)return;
         const payload=JSON.parse(Buffer.concat(chunks).toString("utf8"));
         if(!["cargo","empty","order","forwarding"].includes(payload.kind)) throw new Error("Неизвестный вид документа");
-        assertDraftTransferAllowed(payload.kind);
+        assertDraftTransferAllowed(payload);
         if(!payload.content||typeof payload.content!=="string") throw new Error("XML документа не передан");
         const jobId=randomBytes(16).toString("hex");
         konturDraftJobs.set(jobId,{state:"queued",phase:"queued",message:"Операция поставлена в очередь",createdAt:Date.now(),updatedAt:Date.now()});

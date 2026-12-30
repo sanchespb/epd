@@ -4,13 +4,17 @@ import { assertDraftTransferAllowed, draftMessageToPost, savedDraftDocument } fr
 import { konturDocumentUrl, logisticsIdFromCustomData, verifiedForwardingUrl } from "../kontur-document-links.mjs";
 import { activeForwardingDrafts } from "../kontur-document-presence.mjs";
 
-test("forwarding draft transfer is paused while other document kinds remain available", () => {
-  assert.throws(() => assertDraftTransferAllowed("forwarding"), /временно отключена/);
-  for (const kind of ["cargo","empty","order"]) assert.doesNotThrow(() => assertDraftTransferAllowed(kind));
+const content=Buffer.from('<Файл><СодИнфКлнт НомДок="TEST"/></Файл>').toString("base64");
+test("new forwarding drafts must not reuse a UID", () => {
+  const old=Buffer.from('<Файл><СодИнфКлнт УИД_ПорЭксп="old"/></Файл>').toString("base64");
+  assert.throws(() => assertDraftTransferAllowed({kind:"forwarding",recipientBoxId:"box",content:old}), /без УИД/);
+  for (const kind of ["cargo","empty","order"]) assert.doesNotThrow(() => assertDraftTransferAllowed({kind}));
 });
 
 test("forwarding draft includes recipient and enables strict validation", () => {
-  const message = draftMessageToPost({fromBoxId:"sender",recipientBoxId:"carrier@diadoc.ru",kind:"forwarding",content:"xml",format:{TypeNamedId:"LogisticsForwardingOrder"}});
+  const message = draftMessageToPost({fromBoxId:"sender",recipientBoxId:"carrier@diadoc.ru",kind:"forwarding",content,format:{TypeNamedId:"LogisticsForwardingOrder"}});
+  assert.equal(message.IsDraft,true);
+  assert.deepEqual(message.DocumentAttachments[0].SignedContent,{Content:content});
   assert.equal(message.ToBoxId,"carrier@diadoc.ru");
   assert.equal(message.StrictDraftValidation,true);
   assert.throws(() => draftMessageToPost({fromBoxId:"sender",kind:"forwarding",content:"xml",format:{}}),/ящик ЭДО перевозчика/);

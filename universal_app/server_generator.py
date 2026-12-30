@@ -237,7 +237,8 @@ class Generator(BaseGenerator):
         if carrier_forwarder and (not forwarder.get("inn") or not forwarder_edo):
             raise ValueError("для перевозчика-экспедитора не заполнены ИНН или ID ЭДО")
         root = ET.Element("LogisticsForwardingOrderClientTitle", {
-            "ForwardingOrderId":str(uuid.uuid4()), "Number":ctx["order_number"], "Date":ctx["order_date"], "HasCargoDocs":"0",
+            # Новый Т1: УИД выдаёт ГИС ЭПД, локальный UUID не входит в пул.
+            "Number":ctx["order_number"], "Date":ctx["order_date"], "HasCargoDocs":"0",
         })
         order = ET.SubElement(root, "ClientForwarderOrder")
         cargo_infos = ET.SubElement(order, "CargoInfos")
